@@ -1,6 +1,7 @@
 package net.attarax.arbcraft.AttributeModifiers;
 
 
+import net.attarax.arbcraft.ArbCraftConfig;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -19,7 +20,7 @@ public class SwimmingSpeedLevelHandler {
         Player player = event.getEntity();
 
         // Only run on server side and every 20 ticks (1 second)
-        if (player.level().isClientSide || player.tickCount % 20 != 0) {
+        if (player.level().isClientSide || player.tickCount % ArbCraftConfig.ATTR_UPDATE_INTERVAL.get() != 0) {
             return;
         }
 
@@ -58,7 +59,7 @@ public class SwimmingSpeedLevelHandler {
         // Example formulas - adjust these to your preference:
 
         // Linear scaling: 0.1 attack speed per level
-        return Math.min(level * 0.01, 5.0); //level * 0.001;
+        return Math.min(level * ArbCraftConfig.SWIMMING_SPEED_PER_LEVEL.get(), ArbCraftConfig.SWIMMING_SPEED_MAX_BONUS.get()); //level * 0.001;
 
         // Logarithmic scaling (slower growth at higher levels):
         // return Math.log(level + 1) * 0.5;

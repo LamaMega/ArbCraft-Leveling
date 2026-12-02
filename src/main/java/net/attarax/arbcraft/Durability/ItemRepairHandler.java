@@ -1,8 +1,7 @@
-
-
 package net.attarax.arbcraft.Durability;
 
 import net.attarax.arbcraft.ArbCraft;
+import net.attarax.arbcraft.ArbCraftConfig;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -17,11 +16,8 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 @EventBusSubscriber(modid = ArbCraft.MODID)
 public class ItemRepairHandler {
 
-    // Configuration: 1 XP point = 2 durability points repaired
-    private static final int DURABILITY_PER_XP = 2;
-
-    private static final int ARMOR_REPAIR_INTERVAL_TICKS = 2400;
-    private static final int ARMOR_REPAIR_AMOUNT = 1;
+    // Configuration: all values live in ArbCraftConfig ([itemRepair] section of
+    // config/arbcraft-gameplay.toml) and are read on every use, so edits apply without a restart.
     private static final EquipmentSlot[] ARMOR_SLOTS = {
             EquipmentSlot.HEAD,
             EquipmentSlot.CHEST,
@@ -36,6 +32,10 @@ public class ItemRepairHandler {
 
         // Only process on server side
         if (player.level().isClientSide) {
+            return;
+        }
+
+        if (!ArbCraftConfig.REPAIR_XP_ENABLED.get()) {
             return;
         }
 
@@ -69,9 +69,10 @@ public class ItemRepairHandler {
         }
 
         // Calculate how much we can repair
-        int maxRepairAmount = availableXP * DURABILITY_PER_XP;
-        int actualRepairAmount = Math.min(currentDamage, maxRepairAmount);
-        int xpNeeded = (int) Math.ceil(actualRepairAmount / (double) DURABILITY_PER_XP);
+        int durabilityPerXp = ArbCraftConfig.REPAIR_DURABILITY_PER_XP.get();
+        long maxRepairAmount = (long) availableXP * durabilityPerXp;
+        int actualRepairAmount = (int) Math.min(currentDamage, maxRepairAmount);
+        int xpNeeded = (int) Math.ceil(actualRepairAmount / (double) durabilityPerXp);
 
         // Repair the item
         heldItem.setDamageValue(currentDamage - actualRepairAmount);
@@ -80,8 +81,10 @@ public class ItemRepairHandler {
         removeCurrentLevelXp(player, xpNeeded);
 
         // Play anvil sound
-        player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                SoundEvents.ANVIL_USE, SoundSource.PLAYERS, 0.5F, 1.0F);
+        if (ArbCraftConfig.REPAIR_PLAY_SOUND.get()) {
+            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.ANVIL_USE, SoundSource.PLAYERS, 0.5F, 1.0F);
+        }
 
 
         // Cancel the event to prevent normal right-click behavior
@@ -120,10 +123,13 @@ public class ItemRepairHandler {
 
         // Use the player's own tick count so this fires once every interval, per player,
         // without needing any external/static counters.
-        if (player.tickCount % ARMOR_REPAIR_INTERVAL_TICKS != 0) {
+        if (!ArbCraftConfig.ARMOR_REPAIR_ENABLED.get()) {
             return;
         }
-        if (player.experienceLevel < 200)
+        if (player.tickCount % ArbCraftConfig.ARMOR_REPAIR_INTERVAL_TICKS.get() != 0) {
+            return;
+        }
+        if (player.experienceLevel < ArbCraftConfig.ARMOR_REPAIR_REQUIRED_LEVEL.get())
         {
             return;
         }
@@ -144,7 +150,7 @@ public class ItemRepairHandler {
                 continue;
             }
 
-            int newDamage = Math.max(0, currentDamage - ARMOR_REPAIR_AMOUNT);
+            int newDamage = Math.max(0, currentDamage - ArbCraftConfig.ARMOR_REPAIR_AMOUNT.get());
             armorPiece.setDamageValue(newDamage);
         }
     }

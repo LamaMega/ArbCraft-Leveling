@@ -1,5 +1,6 @@
 package net.attarax.arbcraft.AttributeModifiers;
 
+import net.attarax.arbcraft.ArbCraftConfig;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -20,7 +21,7 @@ public class AttackSpeedLevelHandler {
         Player player = event.getEntity();
 
         // Only run on server side and every 20 ticks (1 second)
-        if (player.level().isClientSide || player.tickCount % 20 != 0) {
+        if (player.level().isClientSide || player.tickCount % ArbCraftConfig.ATTR_UPDATE_INTERVAL.get() != 0) {
             return;
         }
 
@@ -59,18 +60,7 @@ public class AttackSpeedLevelHandler {
         // Example formulas - adjust these to your preference:
 
         // Linear scaling: 0.1 attack speed per level
-        return Math.min(level * aSpeedModifier, 3.0); //level * 0.001;
+        return Math.min(level * aSpeedModifier, ArbCraftConfig.ATTACK_SPEED_MAX_BONUS.get()); //level * 0.001;
 
-        // Logarithmic scaling (slower growth at higher levels):
-        // return Math.log(level + 1) * 0.5;
-
-        // Tiered scaling:
-        // if (level >= 50) return 10.0;
-        // if (level >= 30) return 5.0;
-        // if (level >= 10) return 2.0;
-        // return level * 0.2;
-
-        // Capped linear scaling:
-        // return Math.min(level * 0.15, 10.0); // Max 10 attack speed bonus
     }
 }

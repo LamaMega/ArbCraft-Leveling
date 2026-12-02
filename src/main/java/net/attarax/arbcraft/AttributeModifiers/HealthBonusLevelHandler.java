@@ -1,5 +1,6 @@
 package net.attarax.arbcraft.AttributeModifiers;
 
+import net.attarax.arbcraft.ArbCraftConfig;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -20,7 +21,7 @@ public class HealthBonusLevelHandler {
         Player player = event.getEntity();
 
         // Only run on server side and every 20 ticks (1 second)
-        if (player.level().isClientSide || player.tickCount % 20 != 0) {
+        if (player.level().isClientSide || player.tickCount % ArbCraftConfig.ATTR_UPDATE_INTERVAL.get() != 0) {
             return;
         }
 
@@ -59,7 +60,7 @@ public class HealthBonusLevelHandler {
         // Example formulas - adjust these to your preference:
 
         // Linear scaling: 0.1 attack speed per level
-        return Math.min(level * healthModifier, 980.0); //level * 0.001; 0.0334
+        return Math.min(level * healthModifier, ArbCraftConfig.HEALTH_MAX_BONUS.get()); //level * 0.001; 0.0334
 
         // Logarithmic scaling (slower growth at higher levels):
         // return Math.log(level + 1) * 0.5;

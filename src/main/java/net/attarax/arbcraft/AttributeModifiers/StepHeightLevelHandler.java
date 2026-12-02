@@ -1,6 +1,7 @@
 package net.attarax.arbcraft.AttributeModifiers;
 
 
+import net.attarax.arbcraft.ArbCraftConfig;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -19,7 +20,7 @@ public class StepHeightLevelHandler {
         Player player = event.getEntity();
 
         // Only run on server side and every 20 ticks (1 second)
-        if (player.level().isClientSide || player.tickCount % 20 != 0) {
+        if (player.level().isClientSide || player.tickCount % ArbCraftConfig.ATTR_UPDATE_INTERVAL.get() != 0) {
             return;
         }
 
@@ -57,9 +58,9 @@ public class StepHeightLevelHandler {
     private static double calculateStepHeightBonus(int level) {
         // Example formulas - adjust these to your preference:
 
-        if(level >= 500)
+        if (level >= ArbCraftConfig.STEP_HEIGHT_REQUIRED_LEVEL.get())
         {
-            return 1;
+            return ArbCraftConfig.STEP_HEIGHT_BONUS.get();
         }
         else{
             return 0;

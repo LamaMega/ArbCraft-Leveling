@@ -1,7 +1,7 @@
-
 package net.attarax.arbcraft.TickAccelerator;
 
 import net.attarax.arbcraft.ArbCraft;
+import net.attarax.arbcraft.ArbCraftConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
@@ -29,13 +29,11 @@ import java.util.Random;
 @EventBusSubscriber(modid = ArbCraft.MODID)
 public class BlockTickAccelerator {
 
-    // Configuration
-    private static final int MIN_LEVEL_REQUIRED = 100;
-    private static final int LEVELS_PER_10_PERCENT = 100; // Every 1000 levels = +15% tick speed
-    private static int BLOCK_RADIUS = 4; // 5 blocks in each direction (11x11x11 cube centered on player)
-    private static final int CHECK_INTERVAL = 1; // Check every tick
-    private static final int MAX_BONUS_PERCENT = 200000; // Cap at 200% (3x speed) at level 20,000
+    // Configuration: minLevelRequired, levelsPerStep, blockRadius, increasedRadius(+Level),
+    // checkIntervalTicks and maxBonusPercent live in ArbCraftConfig ([blockTickAccelerator] section of
+    // config/arbcraft-gameplay.toml). They are read on every use, so edits apply without a restart.
 
+    // The two multipliers are also settable by command (see ArbCraft.setBonusTickMultiplier etc.)
     public static int bonusTickMultiplier = 5;
     public static int increasedBonusTickMultiplier = 10;
 
@@ -50,26 +48,27 @@ public class BlockTickAccelerator {
      * @return Bonus percentage (e.g., 10 for 10%, 20 for 20%)
      */
     public static int calculateTickSpeedBonus(int level) {
-        if (level < MIN_LEVEL_REQUIRED) {
+        if (level < ArbCraftConfig.TICK_MIN_LEVEL_REQUIRED.get()) {
             return 0;
         }
-        int bonus;
+        int levelsPerStep = ArbCraftConfig.TICK_LEVELS_PER_STEP.get();
+        long bonus;
         // Calculate bonus: level 1000 = 15%, 2000 = 30%, etc.
         if(level >= 100000)
         {
-             bonus = (level / LEVELS_PER_10_PERCENT * 15);
+            bonus = (long) (level / levelsPerStep) * 15;
         }
         else if(level >= 50000)
         {
-            bonus = (level / LEVELS_PER_10_PERCENT * increasedBonusTickMultiplier);
+            bonus = (long) (level / levelsPerStep) * increasedBonusTickMultiplier;
         }
         else {
-             bonus = (level / LEVELS_PER_10_PERCENT) * bonusTickMultiplier;
+            bonus = (long) (level / levelsPerStep) * bonusTickMultiplier;
         }
 
 
         // Cap at maximum
-        return Math.min(bonus, MAX_BONUS_PERCENT);
+        return (int) Math.min(bonus, ArbCraftConfig.TICK_MAX_BONUS_PERCENT.get());
     }
 
     /**
@@ -85,20 +84,19 @@ public class BlockTickAccelerator {
         }
 
         // Only check periodically to reduce performance impact
-        if (player.tickCount % CHECK_INTERVAL != 0) {
+        if (player.tickCount % ArbCraftConfig.TICK_CHECK_INTERVAL.get() != 0) {
             return;
         }
 
         // Check if player meets minimum level requirement
         int playerLevel = player.experienceLevel;
-        if (playerLevel < MIN_LEVEL_REQUIRED) {
+        if (playerLevel < ArbCraftConfig.TICK_MIN_LEVEL_REQUIRED.get()) {
             return;
         }
 
-        if (playerLevel >= 50000)
-        {
-            BLOCK_RADIUS = 9;
-        }
+        // The radius is worked out per player (it used to be a shared field that, once set to 9,
+        // stayed 9 for every player until restart)
+        int radius = getBlockRadius(playerLevel);
         // Calculate how much faster blocks should tick
         int bonusPercent = calculateTickSpeedBonus(playerLevel);
         if (bonusPercent <= 0) {
@@ -106,28 +104,29 @@ public class BlockTickAccelerator {
         }
 
         // Accelerate both regular blocks and block entities
-        accelerateNearbyBlocks(player, bonusPercent);
-        accelerateNearbyBlockEntities(player, bonusPercent);
+        accelerateNearbyBlocks(player, bonusPercent, radius);
+        accelerateNearbyBlockEntities(player, bonusPercent, radius);
     }
 
     /**
      * Accelerates random block ticks for blocks near the player
      * @param player The player
      * @param bonusPercent The speed bonus percentage (10 = 10% faster)
+     * @param radius Radius in blocks around the player
      */
-    private static void accelerateNearbyBlocks(Player player, int bonusPercent) {
+    private static void accelerateNearbyBlocks(Player player, int bonusPercent, int radius) {
         ServerLevel level = (ServerLevel) player.level();
         BlockPos playerPos = player.blockPosition();
 
         // Get all blocks in radius
-        List<BlockPos> tickableBlocks = getTickableBlocksInRadius(level, playerPos);
+        List<BlockPos> tickableBlocks = getTickableBlocksInRadius(level, playerPos, radius);
 
         if (tickableBlocks.isEmpty()) {
             return;
         }
 
         // Calculate how many extra ticks to apply
-        int extraTicksToApply = calculateExtraTicks(bonusPercent);
+        int extraTicksToApply = calculateExtraTicks(bonusPercent, radius);
 
         // Apply extra random ticks to random blocks
         for (int i = 0; i < extraTicksToApply; i++) {
@@ -149,13 +148,14 @@ public class BlockTickAccelerator {
      * Uses reflection to support any mod's block entities
      * @param player The player
      * @param bonusPercent The speed bonus percentage (10 = 10% faster)
+     * @param radius Radius in blocks around the player
      */
-    private static void accelerateNearbyBlockEntities(Player player, int bonusPercent) {
+    private static void accelerateNearbyBlockEntities(Player player, int bonusPercent, int radius) {
         ServerLevel level = (ServerLevel) player.level();
         BlockPos playerPos = player.blockPosition();
 
         // Get all block entities in radius
-        List<BlockEntity> blockEntities = getAllBlockEntitiesInRadius(level, playerPos);
+        List<BlockEntity> blockEntities = getAllBlockEntitiesInRadius(level, playerPos, radius);
 
         if (blockEntities.isEmpty()) {
             return;
@@ -301,14 +301,15 @@ public class BlockTickAccelerator {
     /**
      * Calculates how many extra ticks to apply based on bonus percentage
      * @param bonusPercent The speed bonus (10 = 10%)
+     * @param radius Radius in blocks around the player
      * @return Number of extra ticks to apply
      */
-    private static int calculateExtraTicks(int bonusPercent) {
+    private static int calculateExtraTicks(int bonusPercent, int radius) {
         // Base number of blocks that would normally tick in our radius
-        int volumeSize = (BLOCK_RADIUS * 2 + 1) * (BLOCK_RADIUS * 2 + 1) * (BLOCK_RADIUS * 2 + 1);
+        int volumeSize = (radius * 2 + 1) * (radius * 2 + 1) * (radius * 2 + 1);
 
         // Random tick speed default is 3 per chunk section per tick
-        double baseTicksPerInterval = (volumeSize / 4096.0) * 3.0 * CHECK_INTERVAL;
+        double baseTicksPerInterval = (volumeSize / 4096.0) * 3.0 * ArbCraftConfig.TICK_CHECK_INTERVAL.get();
 
         // Apply bonus percentage
         double extraTicks = baseTicksPerInterval * (bonusPercent / 100.0);
@@ -325,7 +326,7 @@ public class BlockTickAccelerator {
         // Block entities tick every game tick normally
         // We check every CHECK_INTERVAL ticks
         // So we need to apply (CHECK_INTERVAL * bonusPercent / 100) extra ticks
-        double extraTicks = CHECK_INTERVAL * (bonusPercent / 100.0);
+        double extraTicks = ArbCraftConfig.TICK_CHECK_INTERVAL.get() * (bonusPercent / 100.0);
 
         return Math.max(0, (int) Math.round(extraTicks));
     }
@@ -334,15 +335,16 @@ public class BlockTickAccelerator {
      * Gets all tickable blocks within radius of a position
      * @param level The server level
      * @param center Center position
+     * @param radius Radius in blocks
      * @return List of positions with tickable blocks
      */
-    private static List<BlockPos> getTickableBlocksInRadius(ServerLevel level, BlockPos center) {
+    private static List<BlockPos> getTickableBlocksInRadius(ServerLevel level, BlockPos center, int radius) {
         List<BlockPos> tickableBlocks = new ArrayList<>();
 
         // Iterate through all blocks in radius
-        for (int x = -BLOCK_RADIUS; x <= BLOCK_RADIUS; x++) {
-            for (int y = -BLOCK_RADIUS; y <= BLOCK_RADIUS; y++) {
-                for (int z = -BLOCK_RADIUS; z <= BLOCK_RADIUS; z++) {
+        for (int x = -radius; x <= radius; x++) {
+            for (int y = -radius; y <= radius; y++) {
+                for (int z = -radius; z <= radius; z++) {
                     BlockPos pos = center.offset(x, y, z);
                     BlockState state = level.getBlockState(pos);
 
@@ -361,15 +363,16 @@ public class BlockTickAccelerator {
      * Gets ALL block entities within radius of a position (not just vanilla ones)
      * @param level The server level
      * @param center Center position
+     * @param radius Radius in blocks
      * @return List of block entities
      */
-    private static List<BlockEntity> getAllBlockEntitiesInRadius(ServerLevel level, BlockPos center) {
+    private static List<BlockEntity> getAllBlockEntitiesInRadius(ServerLevel level, BlockPos center, int radius) {
         List<BlockEntity> blockEntities = new ArrayList<>();
 
         // Iterate through all positions in radius
-        for (int x = -BLOCK_RADIUS; x <= BLOCK_RADIUS; x++) {
-            for (int y = -BLOCK_RADIUS; y <= BLOCK_RADIUS; y++) {
-                for (int z = -BLOCK_RADIUS; z <= BLOCK_RADIUS; z++) {
+        for (int x = -radius; x <= radius; x++) {
+            for (int y = -radius; y <= radius; y++) {
+                for (int z = -radius; z <= radius; z++) {
                     BlockPos pos = center.offset(x, y, z);
                     BlockEntity blockEntity = level.getBlockEntity(pos);
 
@@ -400,7 +403,7 @@ public class BlockTickAccelerator {
      * @return Required level
      */
     public static int getLevelForBonus(int bonusPercent) {
-        return (bonusPercent / 15) * LEVELS_PER_10_PERCENT;
+        return (bonusPercent / 15) * ArbCraftConfig.TICK_LEVELS_PER_STEP.get();
     }
 
     /**
@@ -409,24 +412,27 @@ public class BlockTickAccelerator {
      * @return True if at max bonus
      */
     public static boolean hasMaxTickSpeed(Player player) {
-        return calculateTickSpeedBonus(player.experienceLevel) >= MAX_BONUS_PERCENT;
+        return calculateTickSpeedBonus(player.experienceLevel) >= ArbCraftConfig.TICK_MAX_BONUS_PERCENT.get();
     }
 
     // Getters for configuration values (useful for commands/display)
     public static int getMinLevelRequired() {
-        return MIN_LEVEL_REQUIRED;
+        return ArbCraftConfig.TICK_MIN_LEVEL_REQUIRED.get();
     }
 
-    public static int getBlockRadius() {
-        return BLOCK_RADIUS;
+    /** Radius in blocks for a player of the given level. */
+    public static int getBlockRadius(int playerLevel) {
+        return playerLevel >= ArbCraftConfig.TICK_INCREASED_RADIUS_LEVEL.get()
+                ? ArbCraftConfig.TICK_INCREASED_RADIUS.get()
+                : ArbCraftConfig.TICK_BLOCK_RADIUS.get();
     }
 
     public static int getMaxBonusPercent() {
-        return MAX_BONUS_PERCENT;
+        return ArbCraftConfig.TICK_MAX_BONUS_PERCENT.get();
     }
 
     public static int getMaxBonusLevel() {
-        return getLevelForBonus(MAX_BONUS_PERCENT);
+        return getLevelForBonus(ArbCraftConfig.TICK_MAX_BONUS_PERCENT.get());
     }
 
     /**
