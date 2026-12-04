@@ -2,6 +2,8 @@ package net.attarax.arbcraft.AttributeModifiers;
 
 
 import net.attarax.arbcraft.ArbCraftConfig;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -14,6 +16,36 @@ public class StepHeightLevelHandler {
 
     // ResourceLocation for the attack speed modifier - replace "yourmodid" with your actual mod ID
     private static final ResourceLocation STEP_HEIGHT_BONUS_ID = ResourceLocation.fromNamespaceAndPath("arbcraft", "level_step_height_bonus");
+
+    /** Saved on the player: false = the player turned the step height bonus off with the command. */
+    private static final String ENABLED_KEY = "arbcraft_step_height_enabled";
+
+    /** Saved on the player: true once they have been told they reached the required level. */
+    private static final String NOTIFIED_KEY = "arbcraft_step_height_notified";
+
+    /** The bonus is on by default; a player only has an entry once they have used the command. */
+    public static boolean isEnabled(Player player) {
+        CompoundTag data = player.getPersistentData();
+        return !data.contains(ENABLED_KEY) || data.getBoolean(ENABLED_KEY);
+    }
+
+    /** Saves the player's choice and applies it right away instead of waiting for the next update. */
+    public static void setEnabled(Player player, boolean enabled) {
+        player.getPersistentData().putBoolean(ENABLED_KEY, enabled);
+        updateStepHeightBonus(player);
+    }
+
+    /** Keeps the player's choice when they die and respawn. */
+    @SubscribeEvent
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        CompoundTag old = event.getOriginal().getPersistentData();
+        if (old.contains(ENABLED_KEY)) {
+            event.getEntity().getPersistentData().putBoolean(ENABLED_KEY, old.getBoolean(ENABLED_KEY));
+        }
+        if (old.getBoolean(NOTIFIED_KEY)) {
+            event.getEntity().getPersistentData().putBoolean(NOTIFIED_KEY, true);
+        }
+    }
 
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
@@ -32,8 +64,10 @@ public class StepHeightLevelHandler {
         updateStepHeightBonus(event.getEntity());
     }
 
-    private static void updateStepHeightBonus(Player player) {
+    public static void updateStepHeightBonus(Player player) {
         int playerLevel = player.experienceLevel;
+
+        notifyIfUnlocked(player, playerLevel);
 
         // Remove existing modifier if present
         if (player.getAttribute(Attributes.STEP_HEIGHT).getModifier(STEP_HEIGHT_BONUS_ID) != null) {
@@ -41,7 +75,7 @@ public class StepHeightLevelHandler {
         }
 
         // Calculate Health bonus (adjust formula as needed)
-        double stepHeightBonus = calculateStepHeightBonus(playerLevel);
+        double stepHeightBonus = isEnabled(player) ? calculateStepHeightBonus(playerLevel) : 0;
 
         if (stepHeightBonus > 0) {
             // Create and apply the modifier
@@ -53,6 +87,20 @@ public class StepHeightLevelHandler {
 
             player.getAttribute(Attributes.STEP_HEIGHT).addPermanentModifier(modifier);
         }
+    }
+
+    /** One time message the first time a player reaches the required level. */
+    private static void notifyIfUnlocked(Player player, int playerLevel) {
+        int requiredLevel = ArbCraftConfig.STEP_HEIGHT_REQUIRED_LEVEL.get();
+        CompoundTag data = player.getPersistentData();
+        if (playerLevel < requiredLevel || data.getBoolean(NOTIFIED_KEY)) {
+            return;
+        }
+        data.putBoolean(NOTIFIED_KEY, true);
+        player.sendSystemMessage(Component.literal(
+                "§aYou reached level " + requiredLevel + " and unlocked §eStep Height§a! "
+                        + "Use §e/arbcraft_stepHeight_enable true§a or §e/arbcraft_stepHeight_enable false§a "
+                        + "to turn it on or off."));
     }
 
     private static double calculateStepHeightBonus(int level) {

@@ -355,7 +355,7 @@ public class ArbCraftConfig {
                 .defineInRange("stepHeightRequiredLevel", 500, 0, Integer.MAX_VALUE);
         STEP_HEIGHT_BONUS = BUILDER
                 .comment("Step height: bonus in blocks once the required level is reached (1.0 = can walk up 1 extra block)")
-                .defineInRange("stepHeightBonus", 1.0, 0.0, 1000.0);
+                .defineInRange("stepHeightBonus", 0.0, 0.0, 1000.0);
         BUILDER.pop();
 
         // ------------------------------------------------------------------

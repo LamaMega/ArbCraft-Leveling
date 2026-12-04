@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.attarax.arbcraft.ArbCraft;
+import net.attarax.arbcraft.AttributeModifiers.StepHeightLevelHandler;
 import net.attarax.arbcraft.components.ModDataComponents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -287,10 +288,43 @@ public class ModCommands {
                         )
         );
         event.getDispatcher()
-        .register(
-                Commands.literal("arbcraft_collectAllIDrops")
-                        .requires(source -> source.hasPermission(0)) // allow any player to run it; raise this if you want it restricted
-                        .executes(ModCommands::collectAllDrops)
+                .register(
+                        Commands.literal("arbcraft_collectAllIDrops")
+                                .requires(source -> source.hasPermission(0)) // allow any player to run it; raise this if you want it restricted
+                                .executes(ModCommands::collectAllDrops)
+                );
+
+        // --- Step height toggle (every player chooses for themselves) ---
+        // Usage: /arbcraft_stepHeight_enable          -> shows whether it is on
+        // Usage: /arbcraft_stepHeight_enable true|false
+        event.getDispatcher().register(
+                Commands.literal("arbcraft_stepHeight_enable")
+                        .requires(source -> source.hasPermission(0))
+                        .executes(context -> {
+                            if (!(context.getSource().getEntity() instanceof Player player)) {
+                                context.getSource().sendFailure(
+                                        Component.literal("This command can only be run by a player."));
+                                return 0;
+                            }
+                            boolean on = StepHeightLevelHandler.isEnabled(player);
+                            context.getSource().sendSuccess(() -> Component.literal(
+                                    "Step height bonus is currently " + (on ? "§aenabled" : "§cdisabled")), false);
+                            return on ? 1 : 0;
+                        })
+                        .then(Commands.argument("enabled", BoolArgumentType.bool())
+                                .executes(context -> {
+                                    if (!(context.getSource().getEntity() instanceof Player player)) {
+                                        context.getSource().sendFailure(
+                                                Component.literal("This command can only be run by a player."));
+                                        return 0;
+                                    }
+                                    boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                                    StepHeightLevelHandler.setEnabled(player, enabled);
+                                    context.getSource().sendSuccess(() -> Component.literal(
+                                            "Step height bonus " + (enabled ? "§aenabled" : "§cdisabled")), false);
+                                    return 1;
+                                })
+                        )
         );
 
     }
